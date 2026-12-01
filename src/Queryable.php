@@ -3,6 +3,7 @@
 namespace Scholar\AiQuery;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
@@ -67,5 +68,15 @@ abstract class Queryable
     public function scope(Builder $query): void
     {
         //
+    }
+
+    /**
+     * Return a human-readable display string (name + safe details) for a row
+     * of this queryable's model. Override in subclasses to explicitly control
+     * how records and related models are formatted in query results.
+     */
+    public function prettyName(Model $row): ?string
+    {
+        return null;
     }
 }

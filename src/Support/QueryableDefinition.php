@@ -27,6 +27,8 @@ final class QueryableDefinition
 
     private ?Closure $scope = null;
 
+    private ?Closure $prettyName = null;
+
     private string $description = '';
 
     public function __construct(
@@ -54,6 +56,7 @@ final class QueryableDefinition
         }
 
         $definition->scope(fn (Builder $query) => $queryable->scope($query));
+        $definition->prettyName(fn (Model $row) => $queryable->prettyName($row));
 
         return $definition;
     }
@@ -102,6 +105,24 @@ final class QueryableDefinition
         $this->scope = $scope;
 
         return $this;
+    }
+
+    public function prettyName(Closure $resolver): static
+    {
+        $this->prettyName = $resolver;
+
+        return $this;
+    }
+
+    public function resolvePrettyName(Model $row): ?string
+    {
+        if ($this->prettyName === null) {
+            return null;
+        }
+
+        $resolved = ($this->prettyName)($row);
+
+        return is_string($resolved) && trim($resolved) !== '' ? trim($resolved) : null;
     }
 
     public function allowedColumns(): array

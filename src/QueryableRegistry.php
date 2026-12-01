@@ -41,6 +41,25 @@ final class QueryableRegistry
     }
 
     /**
+     * Resolve a model's explicit prettyName() using the registered Queryable
+     * for that model class, or null if none is defined.
+     */
+    public function prettyNameFor(\Illuminate\Database\Eloquent\Model $model): ?string
+    {
+        $modelClass = $model::class;
+        foreach ($this->definitions as $definition) {
+            if ($definition->modelClass === $modelClass) {
+                $name = $definition->resolvePrettyName($model);
+                if ($name !== null) {
+                    return $name;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Cached, human-readable description of everything the AI may query.
      * Rebuilt only when the registry's shape actually changes, so this
      * string isn't re-rendered on every single request.

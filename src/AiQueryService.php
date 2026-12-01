@@ -37,6 +37,73 @@ final class AiQueryService
     }
 
     /**
+     * Resolve the explicit prettyName() for an Eloquent model from its registered Queryable.
+     */
+    public function prettyNameFor(\Illuminate\Database\Eloquent\Model $model): ?string
+    {
+        return $this->registry->prettyNameFor($model);
+    }
+
+    /**
+     * Format query result rows using each Queryable's explicit prettyName() method,
+     * replacing loaded relation objects with their prettyName and removing redundant
+     * *_id foreign key columns.
+     *
+     * @param iterable<int, mixed> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    public function formatResults(iterable $rows, ?string $targetKey = null): array
+    {
+        $targetDefinition = null;
+        if ($targetKey !== null && $targetKey !== '') {
+            try {
+                $targetDefinition = $this->registry->get($targetKey);
+            } catch (UnknownQueryableException) {
+                $targetDefinition = null;
+            }
+        }
+
+        $formatted = [];
+        foreach ($rows as $row) {
+            if (! $row instanceof \Illuminate\Database\Eloquent\Model) {
+                $formatted[] = is_array($row) ? $row : (array) $row;
+                continue;
+            }
+
+            $arr = $row->attributesToArray();
+            $pretty = $targetDefinition?->resolvePrettyName($row) ?? $this->prettyNameFor($row);
+            if ($pretty !== null && ! array_key_exists('name', $arr)) {
+                $arr['name'] = $pretty;
+            }
+
+            foreach ($row->getRelations() as $relName => $related) {
+                $snakeRel = \Illuminate\Support\Str::snake($relName);
+
+                if ($related instanceof \Illuminate\Database\Eloquent\Model) {
+                    $relPretty = $this->prettyNameFor($related);
+                    if ($relPretty !== null) {
+                        $arr[$snakeRel] = $relPretty;
+                        unset($arr[$snakeRel . '_id']);
+                    }
+                } elseif ($related instanceof Collection) {
+                    $labels = $related
+                        ->map(fn ($item) => $item instanceof \Illuminate\Database\Eloquent\Model ? $this->prettyNameFor($item) : null)
+                        ->filter()
+                        ->values()
+                        ->all();
+                    if ($labels !== []) {
+                        $arr[$snakeRel] = implode(', ', $labels);
+                    }
+                }
+            }
+
+            $formatted[] = $arr;
+        }
+
+        return $formatted;
+    }
+
+    /**
      * Ask a natural-language question. Which registered queryable it's
      * about is decided by the model itself, from everything you've
      * registered — you don't say which one.
