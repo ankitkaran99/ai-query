@@ -159,7 +159,7 @@ final class AiQueryService
         $results = $query->limit($this->config['max_rows'])->get();
 
         [$summary, $summaryUsage] = $this->config['summarize']
-            ? $this->summarizeList($prompt, $results)
+            ? $this->summarizeList($prompt, $results, $spec['target'] ?? null)
             : [null, TokenUsage::none()];
 
         return new AiQueryResult(
@@ -225,11 +225,13 @@ final class AiQueryService
     }
 
     /** @return array{0: ?string, 1: TokenUsage} */
-    private function summarizeList(string $prompt, Collection $results): array
+    private function summarizeList(string $prompt, Collection $results, ?string $targetKey = null): array
     {
         if ($results->isEmpty()) {
             return ['No matching records were found.', TokenUsage::none()];
         }
+
+        $sample = json_encode($this->formatResults($results->take(20), $targetKey), JSON_UNESCAPED_UNICODE);
 
         $response = Prism::text()
             ->using($this->config['provider'], $this->config['model'])
@@ -237,7 +239,7 @@ final class AiQueryService
                 'Summarize the query result in one or two plain sentences. '
                 . 'State the total count. Do not invent data beyond what is shown.'
             )
-            ->withPrompt("Question: {$prompt}\nTotal rows: {$results->count()}\nSample: " . $results->take(20)->toJson())
+            ->withPrompt("Question: {$prompt}\nTotal rows: {$results->count()}\nSample: " . $sample)
             ->asText();
 
         return [trim($response->text), TokenUsage::fromPrismResponse($response)];

@@ -11,6 +11,9 @@ final class QueryableRegistry
     /** @var array<string, QueryableDefinition> */
     private array $definitions = [];
 
+    /** @var array<class-string, array<int, QueryableDefinition>> */
+    private array $definitionsByModel = [];
+
     public function register(string $key, string $modelClass): QueryableDefinition
     {
         return $this->add(new QueryableDefinition($key, $modelClass));
@@ -19,7 +22,10 @@ final class QueryableRegistry
     /** Register a fully-built definition, e.g. from QueryableDefinition::fromQueryable(). */
     public function add(QueryableDefinition $definition): QueryableDefinition
     {
-        return $this->definitions[$definition->key] = $definition;
+        $this->definitions[$definition->key] = $definition;
+        $this->definitionsByModel[$definition->modelClass][] = $definition;
+
+        return $definition;
     }
 
     public function get(string $key): QueryableDefinition
@@ -46,13 +52,10 @@ final class QueryableRegistry
      */
     public function prettyNameFor(\Illuminate\Database\Eloquent\Model $model): ?string
     {
-        $modelClass = $model::class;
-        foreach ($this->definitions as $definition) {
-            if ($definition->modelClass === $modelClass) {
-                $name = $definition->resolvePrettyName($model);
-                if ($name !== null) {
-                    return $name;
-                }
+        foreach ($this->definitionsByModel[$model::class] ?? [] as $definition) {
+            $name = $definition->resolvePrettyName($model);
+            if ($name !== null) {
+                return $name;
             }
         }
 
