@@ -31,8 +31,25 @@ final class QueryBuilder
             $this->applyFilter($query, $filter);
         }
 
+        $filteredRelations = [];
         foreach ($this->mergeRelationFilters($spec['relation_filters'] ?? []) as $relationFilter) {
+            $filteredRelations[] = $relationFilter['relation'];
             $this->applyRelationFilter($query, $relationFilter, $definition);
+        }
+
+        // For list queries, eager-load any remaining allowed relations so
+        // related names/titles are included instead of only foreign key IDs.
+        if (($spec['aggregate'] ?? 'list') === 'list') {
+            $model = $query->getModel();
+            foreach ($definition->allowedRelations() as $relationName => $columns) {
+                if (in_array($relationName, $filteredRelations, true)) {
+                    continue;
+                }
+                if (! method_exists($model, $relationName)) {
+                    continue;
+                }
+                $this->eagerLoadRelation($query, $relationName, $columns);
+            }
         }
 
         // Applied last on purpose: nothing above this line can override it.
@@ -89,42 +106,40 @@ final class QueryBuilder
         // whereHas constrains the parent query.
         $query->whereHas($relationName, $constraint);
 
+        $this->eagerLoadRelation($query, $relationName, $columns, $constraint);
+    }
+
+    private function eagerLoadRelation(Builder $query, string $relationName, array $columns, ?\Closure $constraint = null): void
+    {
         if ($columns === []) {
-            $query->with($relationName);
+            if ($constraint !== null) {
+                $query->with([$relationName => fn (Relation $q) => $q->where($constraint)]);
+            } else {
+                $query->with($relationName);
+            }
 
             return;
         }
 
         $relationInstance = $query->getModel()->{$relationName}();
 
-        // BUG FIX / HONESTY FIX: relationKeyColumns() below only knows the
-        // correct key columns for HasOneOrMany, BelongsTo, and
-        // BelongsToMany. Laravel also has HasManyThrough, HasOneThrough,
-        // and polymorphic MorphTo — plausible in a School ERP (e.g.
-        // students through enrollments to classes) — whose internal
-        // column requirements for a *restricted* select() aren't ones this
-        // was verified against. Guessing wrong here would silently
-        // reintroduce the exact empty-relation bug fixed earlier, just for
-        // a rarer relation type. Falling back to an unrestricted with()
-        // for anything not explicitly known-safe trades the column-scoping
-        // optimization for guaranteed correctness on those relation types.
         if (! $this->hasKnownKeyColumns($relationInstance)) {
-            $query->with($relationName);
+            if ($constraint !== null) {
+                $query->with([$relationName => fn (Relation $q) => $q->where($constraint)]);
+            } else {
+                $query->with($relationName);
+            }
 
             return;
         }
 
         $keyColumns = $this->relationKeyColumns($relationInstance);
 
-        // BUG FIX (confirmed by an actual test run, not just static
-        // reading): with()'s closure form receives the Relation instance
-        // itself (e.g. HasMany) here, not a Builder — unlike whereHas(),
-        // which does pass a real Builder. Relation forwards where()/
-        // select() to its underlying query via __call, so the calls below
-        // work fine either way; the bug was purely the `Builder $q` type
-        // hint rejecting the HasMany instance Eloquent actually passes.
         $query->with([$relationName => function (Relation $q) use ($constraint, $columns, $keyColumns): void {
-            $q->where($constraint)->select(array_values(array_unique([...$keyColumns, ...$columns])));
+            if ($constraint !== null) {
+                $q->where($constraint);
+            }
+            $q->select(array_values(array_unique([...$keyColumns, ...$columns])));
         }]);
     }
 
