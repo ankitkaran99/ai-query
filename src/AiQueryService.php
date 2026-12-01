@@ -73,7 +73,7 @@ final class AiQueryService
             $arr = $row->attributesToArray();
             $pretty = $targetDefinition?->resolvePrettyName($row) ?? $this->prettyNameFor($row);
             if ($pretty !== null && ! array_key_exists('name', $arr)) {
-                $arr['name'] = $pretty;
+                $arr = $this->insertAfterId($arr, 'name', $pretty);
             }
 
             foreach ($row->getRelations() as $relName => $related) {
@@ -84,6 +84,12 @@ final class AiQueryService
                     if ($relPretty !== null) {
                         $arr[$snakeRel] = $relPretty;
                         unset($arr[$snakeRel . '_id']);
+                        if (method_exists($row, $relName)) {
+                            $relObj = $row->{$relName}();
+                            if ($relObj instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo) {
+                                unset($arr[$relObj->getForeignKeyName()]);
+                            }
+                        }
                     }
                 } elseif ($related instanceof Collection) {
                     $labels = $related
@@ -101,6 +107,30 @@ final class AiQueryService
         }
 
         return $formatted;
+    }
+
+    /**
+     * Insert a key right after 'id' (or at the start if 'id' is absent)
+     * so display names appear first in tabular results.
+     *
+     * @param array<string, mixed> $arr
+     * @return array<string, mixed>
+     */
+    private function insertAfterId(array $arr, string $key, mixed $value): array
+    {
+        if (! array_key_exists('id', $arr)) {
+            return [$key => $value] + $arr;
+        }
+
+        $result = [];
+        foreach ($arr as $k => $v) {
+            $result[$k] = $v;
+            if ($k === 'id') {
+                $result[$key] = $value;
+            }
+        }
+
+        return $result;
     }
 
     /**
